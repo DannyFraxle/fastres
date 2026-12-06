@@ -98,7 +98,10 @@ public partial class App : Application
         _tray.Show();
 
         if (e.Args.Contains("--open", StringComparer.OrdinalIgnoreCase))
-            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _flyout.ShowAt(_tray.GetIconRect()));    }
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _flyout.ShowAt(_tray.GetIconRect()));
+        else
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _flyout.Prewarm());
+    }
 
     protected override void OnExit(ExitEventArgs e)
     {

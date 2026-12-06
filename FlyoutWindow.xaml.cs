@@ -87,10 +87,53 @@ public partial class FlyoutWindow : Window
 
         Native.SetForegroundWindow(_hwnd);
         Activate();
-        Theme.Cloak(_hwnd, false);
 
-        AnimateIn();
+        // Hold the start pose, then uncloak and start the clock on the next frame — so the
+        // animation doesn't burn its time while the frame is still being built and then jump.
+        SetStartPose();
+        OnNextFrame(() =>
+        {
+            Theme.Cloak(_hwnd, false);
+            AnimateIn();
+        });
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, FocusCurrentResolution);
+    }
+
+    /// <summary>
+    /// Shows the flyout once while cloaked and inactive, then hides it, so the first real open
+    /// doesn't pay for building the visual tree, item containers and render surfaces.
+    /// </summary>
+    public void Prewarm()
+    {
+        if (IsVisible) return;
+        Reload();
+        Theme.Cloak(_hwnd, true);
+        bool activated = ShowActivated;
+        ShowActivated = false;
+        Show();
+        ShowActivated = activated;
+        UpdateLayout();
+        OnNextFrame(() =>
+        {
+            // Let that frame actually reach the screen, then put it away (not counted as a user hide).
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                if (IsActive) return; // the user opened it in the meantime
+                Hide();
+                Theme.Cloak(_hwnd, false);
+            });
+        });
+    }
+
+    private void OnNextFrame(Action action)
+    {
+        EventHandler? handler = null;
+        handler = (_, _) =>
+        {
+            CompositionTarget.Rendering -= handler;
+            action();
+        };
+        CompositionTarget.Rendering += handler;
     }
 
     public void HideFlyout()
@@ -380,20 +423,26 @@ public partial class FlyoutWindow : Window
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, px, py, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
     }
 
+    private double StartY => _edge switch { Native.ABE_TOP => -24, Native.ABE_BOTTOM => 24, _ => 0 };
+    private double StartX => _edge switch { Native.ABE_LEFT => -24, Native.ABE_RIGHT => 24, _ => 0 };
+
+    private void SetStartPose()
+    {
+        Slide.BeginAnimation(TranslateTransform.YProperty, null);
+        Slide.BeginAnimation(TranslateTransform.XProperty, null);
+        Root.BeginAnimation(OpacityProperty, null);
+        Slide.Y = StartY;
+        Slide.X = StartX;
+        Root.Opacity = 0;
+    }
+
     private void AnimateIn()
     {
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        double from = _edge switch
-        {
-            Native.ABE_TOP => -24,
-            Native.ABE_BOTTOM => 24,
-            _ => 0,
-        };
         Slide.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(from, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
-        double fromX = _edge switch { Native.ABE_LEFT => -24, Native.ABE_RIGHT => 24, _ => 0 };
+            new DoubleAnimation(StartY, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
         Slide.BeginAnimation(TranslateTransform.XProperty,
-            new DoubleAnimation(fromX, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
+            new DoubleAnimation(StartX, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
         Root.BeginAnimation(OpacityProperty,
             new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
     }
